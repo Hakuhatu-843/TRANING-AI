@@ -101,8 +101,39 @@ function render(){
 function diffDays(a,b){
  return Math.round((new Date(a+"T00:00:00")-new Date(b+"T00:00:00"))/86400000);
 }
+function mostRecentMonday(dateString){
+ const d=new Date(dateString+"T00:00:00");
+ const daysSinceMonday=(d.getDay()+6)%7;
+ d.setDate(d.getDate()-daysSinceMonday);
+ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+function showRecommendation(choice,reason,showLinks=true){
+ document.getElementById("recommendation").textContent=choice;
+ document.getElementById("reason").textContent=reason;
+ const chestLink=document.getElementById("chestLink"), legLink=document.getElementById("legLink");
+ const targets=showLinks?sortedRecommendationTargets(choice):[];
+ chestLink.style.display=targets.includes("chest")?"block":"none";
+ legLink.style.display=targets.includes("leg")?"block":"none";
+ document.getElementById("result").style.display="block";
+}
 function recommend(){
- const today=todayString(), records=load().filter(r=>r.date<=today);
+ const today=todayString();
+ const weekday=new Date(today+"T00:00:00").getDay();
+
+ // 毎週月曜日は部活で全身・重めが確定。火曜日はその翌日の固定回復日。
+ if(weekday===1){
+   showRecommendation("全身（重め・部活）","毎週月曜日は部活動で全身の重めトレーニングを行う固定日です。",false);
+   return;
+ }
+ if(weekday===2){
+   showRecommendation("休み（回復日）","月曜日の全身・重めトレーニング翌日のため、今日はどの部位もおすすめしません。",false);
+   return;
+ }
+
+ // 固定の月曜トレーニングを、実際の履歴とは別の内部予定として休養判定に反映する。
+ // 画面の履歴には追加せず、月曜日の全身・重めを毎週必ず実施したものとして扱う。
+ const records=load().filter(r=>r.date<=today);
+ records.push({id:"fixed-monday",date:mostRecentMonday(today),part:"全身",intensity:"重め"});
  const parts=["胸・腕","背中","脚","体幹"];
  const blockedUntil={};
  parts.forEach(p=>blockedUntil[p]=null);
@@ -119,17 +150,14 @@ function recommend(){
    }
  });
 
+ // おすすめ対象は部位別のみ。全身を候補にしないため、日曜日にも全身はおすすめされない。
  const candidates=parts.filter(p=>!blockedUntil[p]||new Date(today+"T00:00:00")>=blockedUntil[p]);
- const latest=records.filter(r=>r.part!=="休み").sort((a,b)=>b.date.localeCompare(a.date))[0];
- const recentRest=records.some(r=>r.part==="休み"&&r.date===today);
-
  let choice,reason;
 
  if(candidates.length===0){
    choice="休み";
    reason="今日はすべての部位が休養期間中です。無理にトレーニングせず、休みをおすすめします。";
  }else{
-   // 最近の全身トレーニング直後は候補が全てブロックされる設計。
    // 候補の中では最後に実施してから最も日数が経った部位を優先。
    function daysSince(part){
      const x=records.filter(r=>r.part===part||r.part==="全身").sort((a,b)=>b.date.localeCompare(a.date))[0];
@@ -141,12 +169,7 @@ function recommend(){
     ? `${sortedCandidates[0]}は休養期間を満たしているため、おすすめしています。`
     : `${sortedCandidates.join("、")}はいずれも休養期間を満たしているため、この中から選べます。`;
  }
- document.getElementById("recommendation").textContent=choice;
- document.getElementById("reason").textContent=reason;
- const chestLink=document.getElementById("chestLink"), legLink=document.getElementById("legLink");
- chestLink.style.display=sortedRecommendationTargets(choice).includes("chest")?"block":"none";
- legLink.style.display=sortedRecommendationTargets(choice).includes("leg")?"block":"none";
- document.getElementById("result").style.display="block";
+ showRecommendation(choice,reason);
 }
 function sortedRecommendationTargets(choice){
  const targets=[];
